@@ -1,0 +1,79 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isAdmin() {
+      return isAuthenticated() && 
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)));
+    }
+    
+    function isOrganizer() {
+      return isAuthenticated() && 
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'organizer';
+    }
+
+    // Users collection
+    match /users/{userId} {
+      allow read: if true;
+      allow create: if true;
+      allow update: if request.auth.uid == userId || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Organizer requests collection
+    match /organizerRequests/{requestId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Events collection
+    match /events/{eventId} {
+      allow read: if true;
+      allow create: if isAuthenticated() && (isAdmin() || isOrganizer());
+      allow update, delete: if isAdmin() || 
+        (isOrganizer() && resource.data.createdBy == request.auth.uid);
+    }
+
+    // Registrations collection
+match /registrations/{registrationId} {
+  allow read: if isAuthenticated();
+  allow create: if isAuthenticated();
+  allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
+}
+
+    // Teams collection
+    match /teams/{teamId} {
+      allow read: if true;
+      allow create: if isAuthenticated();
+      allow update, delete: if request.auth != null && (resource.data.createdBy == request.auth.uid || isAdmin());
+    }
+
+// Team Members collection
+match /teamMembers/{memberId} {
+  allow read: if isAuthenticated();
+  allow create: if isAuthenticated();
+  allow update, delete: if isAuthenticated();
+}
+
+// Team Join Requests collection
+match /teamJoinRequests/{requestId} {
+  allow read: if isAuthenticated();
+  allow create: if isAuthenticated();
+  allow update, delete: if isAuthenticated();
+}
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
+
