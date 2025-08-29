@@ -4,6 +4,7 @@ import { doc, setDoc, getDoc, serverTimestamp } from "firebase/firestore"
 import { auth, db } from "../firebase"
 import { useNavigate } from "react-router-dom"
 import { useState } from "react"
+import ForgotPassword from "./ForgotPassword"
 import { useAuth } from '../contexts/AuthContext'
 
 export default function Login() {
@@ -12,6 +13,7 @@ export default function Login() {
   const [error, setError] = useState(null)
   const navigate = useNavigate()
   const { login } = useAuth()
+  const [showForgot, setShowForgot] = useState(false)
 
   async function onSubmit(data) {
     setLoading(true)
@@ -173,8 +175,11 @@ export default function Login() {
     setLoading(false)
   }
 
+  if (showForgot) {
+    return <ForgotPassword onBack={() => setShowForgot(false)} />;
+  }
   return (
-    <div className="min-h-[70vh] flex items-center justify-center px-4">
+    <div className="flex items-start justify-center px-4 pt-8">
       <div className="card-p w-full max-w-md space-y-6">
         <div className="text-center space-y-2">
           <h1 className="text-2xl font-bold">Welcome Back</h1>
@@ -232,6 +237,12 @@ export default function Login() {
             {errors.password && (
               <p className="mt-1 text-sm text-red-600">{errors.password.message}</p>
             )}
+          </div>
+
+          <div className="flex justify-end">
+            <button type="button" className="text-blue-500 hover:underline text-sm" onClick={() => setShowForgot(true)}>
+              Forgot Password?
+            </button>
           </div>
 
           <button

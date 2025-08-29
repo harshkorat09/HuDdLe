@@ -25,8 +25,10 @@ export default function Teams() {
   const { userRole } = useAuth();
   const [teams, setTeams] = useState([]);
   const [joinedTeams, setJoinedTeams] = useState([]);
+  const [createdTeams, setCreatedTeams] = useState([]);
   const [pendingRequests, setPendingRequests] = useState([]);
   const [members, setMembers] = useState([]);
+  const [memberUserInfo, setMemberUserInfo] = useState({});
   const [email, setEmail] = useState("");
   const [teamName, setTeamName] = useState("");
   // Delete Team (only by creator)
@@ -112,6 +114,9 @@ export default function Teams() {
           userRole === "admin"
         );
 
+        // Teams created by current user
+        setCreatedTeams(teamList.filter(t => t.createdBy === currentUser.uid));
+
         // Filter by search
         if (search.trim()) {
           teamList = teamList.filter((t) =>
@@ -158,7 +163,7 @@ export default function Teams() {
     );
 
     return () => unsubscribeTeams();
-  }, [search, filterSkill, filterCollege, filterYear, currentUser]);
+  }, [search, filterSkill, filterCollege, filterYear, currentUser, userRole]);
 
   // Listen to pending join requests for current user
   useEffect(() => {
@@ -184,6 +189,7 @@ export default function Teams() {
   useEffect(() => {
     if (!selectedTeam) {
       setMembers([]);
+      setMemberUserInfo({});
       return;
     }
 
@@ -194,9 +200,22 @@ export default function Teams() {
 
     const unsubscribeMembers = onSnapshot(
       memberQuery,
-      (snapshot) => {
+      async (snapshot) => {
         const memberList = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
         setMembers(memberList);
+        // Fetch user info for each member
+        const userInfo = {};
+        await Promise.all(memberList.map(async (member) => {
+          if (member.userId) {
+            try {
+              const userDoc = await getDoc(doc(db, "users", member.userId));
+              if (userDoc.exists()) {
+                userInfo[member.userId] = userDoc.data();
+              }
+            } catch {}
+          }
+        }));
+        setMemberUserInfo(userInfo);
       },
       (err) => {
         console.error("members onSnapshot error:", err);
@@ -425,333 +444,183 @@ async function rejectJoinRequest(requestId) {
 
   // UI
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8">
-      <h1 className="text-2xl md:text-3xl font-bold mb-2">Team Board</h1>
-      <p className="text-gray-600 text-sm mb-4">Manage your teams and members</p>
-      {/* Advanced Filters */}
-      <div className="mb-6 flex flex-col md:flex-row md:items-center gap-4 flex-wrap">
-        <input
-          type="text"
-          className="input max-w-xs"
-          placeholder="Search by team name..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <input
-          type="text"
-          className="input max-w-xs"
-          placeholder="Filter by skill (e.g. React)"
-          value={filterSkill}
-          onChange={e => setFilterSkill(e.target.value)}
-        />
-        <input
-          type="text"
-          className="input max-w-xs"
-          placeholder="Filter by college"
-          value={filterCollege}
-          onChange={e => setFilterCollege(e.target.value)}
-        />
-        <input
-          type="number"
-          className="input max-w-xs"
-          placeholder="Year (e.g. 2)"
-          value={filterYear}
-          onChange={e => setFilterYear(e.target.value)}
-        />
-        <button
-          className="btn-secondary px-3 py-1 rounded"
-          onClick={() => { setSearch(""); setFilterSkill(""); setFilterCollege(""); setFilterYear(""); }}
-          disabled={!search && !filterSkill && !filterCollege && !filterYear}
-        >
-          Reset
-        </button>
+    <div className="mx-auto max-w-6xl px-4 py-8">
+      <h1 className="text-3xl font-bold mb-2">Team Board</h1>
+      <p className="text-gray-600 mb-6">Create, join, and manage your teams. Find teammates and collaborate easily.</p>
+
+      {/* Create Team Section */}
+      <div className="bg-white rounded-xl shadow p-6 mb-8">
+        <h2 className="text-xl font-semibold mb-4">Create a New Team</h2>
+        <form onSubmit={createTeam} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <input type="text" value={teamName} onChange={e => setTeamName(e.target.value)} placeholder="Team name" className="input w-full" required />
+          <input type="text" value={teamCollege} onChange={e => setTeamCollege(e.target.value)} placeholder="College (e.g. IIT Delhi)" className="input w-full" />
+          <input type="text" value={teamSkills} onChange={e => setTeamSkills(e.target.value)} placeholder="Skills (comma separated)" className="input w-full" />
+          <input type="number" value={teamYear} onChange={e => setTeamYear(e.target.value)} placeholder="Year (e.g. 2)" className="input w-full" />
+          <textarea value={teamDescription} onChange={e => setTeamDescription(e.target.value)} placeholder="Team description" className="input w-full md:col-span-2" />
+          <div className="flex items-center gap-4 md:col-span-2">
+            <label className="flex items-center gap-2">
+              <input type="radio" name="visibility" value="public" defaultChecked onChange={e => setTeamVisibility(e.target.value)} className="form-radio" />
+              <span className="text-sm">Public</span>
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="radio" name="visibility" value="private" onChange={e => setTeamVisibility(e.target.value)} className="form-radio" />
+              <span className="text-sm">Private</span>
+            </label>
+            <button type="submit" className="btn-primary ml-auto">Create Team</button>
+          </div>
+        </form>
       </div>
+
+      {/* Teams Section */}
       <div className="grid md:grid-cols-2 gap-8">
-        {/* Left column - Teams */}
-        <div className="space-y-6">
-          {/* Create Team Form */}
-          <div className="card-p">
-            <h2 className="text-lg font-semibold mb-4">Create New Team</h2>
-            <form onSubmit={createTeam} className="space-y-4">
-              <input
-                type="text"
-                value={teamName}
-                onChange={(e) => setTeamName(e.target.value)}
-                placeholder="Team name"
-                className="input w-full"
-                required
-              />
-              <textarea
-                value={teamDescription}
-                onChange={(e) => setTeamDescription(e.target.value)}
-                placeholder="Team description"
-                className="input w-full h-24"
-              />
-              <input
-                type="text"
-                value={teamSkills}
-                onChange={e => setTeamSkills(e.target.value)}
-                placeholder="Required skills (comma separated, e.g. React, Node)"
-                className="input w-full"
-              />
-              <input
-                type="text"
-                value={teamCollege}
-                onChange={e => setTeamCollege(e.target.value)}
-                placeholder="College (e.g. IIT Delhi)"
-                className="input w-full"
-              />
-              <input
-                type="number"
-                value={teamYear}
-                onChange={e => setTeamYear(e.target.value)}
-                placeholder="Year (e.g. 2)"
-                className="input w-full"
-              />
-              <div className="flex items-center gap-2">
-                <label className="flex items-center gap-2">
-                  <input
-                    type="radio"
-                    name="visibility"
-                    value="public"
-                    defaultChecked
-                    onChange={e => setTeamVisibility(e.target.value)}
-                    className="form-radio"
-                  />
-                  <span className="text-sm">Public</span>
-                </label>
-                <label className="flex items-center gap-2">
-                  <input
-                    type="radio"
-                    name="visibility"
-                    value="private"
-                    onChange={e => setTeamVisibility(e.target.value)}
-                    className="form-radio"
-                  />
-                  <span className="text-sm">Private</span>
-                </label>
-              </div>
-              <button type="submit" className="btn-primary w-full">
-                Create Team
-              </button>
-            </form>
+        {/* All Teams List */}
+        <div>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-lg font-semibold">All Teams</h2>
+            <input type="text" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search teams..." className="input w-48" />
           </div>
-          {/* Joined Teams */}
-          <div className="card-p">
-            <h2 className="text-lg font-semibold mb-3">Teams You Have Joined</h2>
-            {loading ? (
-              <p className="text-gray-500">Loading...</p>
-            ) : joinedTeams.length === 0 ? (
-              <p className="text-gray-500">You have not joined any teams yet.</p>
-            ) : (
-              <ul>
-                {joinedTeams.map((team) => (
-                  <li key={team.id} className="mb-2 flex items-center justify-between">
-                    <span>{team.name}</span>
-                    {team.createdBy === currentUser.uid && (
-                      <button
-                        className="btn-danger btn-xs ml-2"
-                        title="Delete Team"
-                        onClick={e => { e.stopPropagation(); deleteTeam(team.id); }}
-                      >
-                        Delete
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          {/* Pending Join Requests */}
-          <div className="card-p">
-            <h2 className="text-lg font-semibold mb-3">Pending Join Requests</h2>
-            {pendingRequests.length === 0 ? (
-              <p className="text-gray-500">No pending requests.</p>
-            ) : (
-              <div className="space-y-2">
-                {pendingRequests.map((req) => {
-                  const team = teams.find((t) => t.id === req.teamId);
-                  return (
-                    <div key={req.id} className="p-3 rounded border bg-yellow-50">
-                      <div className="font-medium">{team ? team.name : "Team"}</div>
-                      <div className="text-xs text-gray-600">Status: {req.status}</div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Teams List */}
-          <div className="card-p">
-            <h2 className="text-lg font-semibold mb-3">All Teams</h2>
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search teams by name..."
-              className="input w-full mb-3"
-            />
+          <div className="space-y-4">
             {teams.length === 0 ? (
               <p className="text-gray-500">No teams found</p>
             ) : (
-              <div className="space-y-2">
-                {teams.map((team) => {
-                  let status = null;
-                  if (Array.isArray(team.members) && currentUser && team.members.includes(currentUser.uid)) {
-                    status = <span className="text-green-600 text-xs font-semibold">Member</span>;
-                  } else if (pendingRequests.some((r) => r.teamId === team.id)) {
-                    status = <span className="text-yellow-600 text-xs font-semibold">Requested</span>;
-                  } else if (team.visibility === "public") {
-                    status = (
-                      <button
-                        className="btn-primary btn-xs"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          requestToJoin(team.id);
-                        }}
-                      >
-                        Request to Join
-                      </button>
-                    );
-                  } else {
-                    status = <span className="text-gray-400 text-xs">Private</span>;
-                  }
-                  return (
-                    <div
-                      key={team.id}
-                      className={`p-3 rounded border cursor-pointer transition ${
-                        selectedTeam === team.id ? "bg-blue-50 border-blue-200" : "bg-gray-50 border-gray-200"
-                      }`}
-                      onClick={() => setSelectedTeam(team.id)}
-                    >
-                      <div className="flex items-center justify-between">
-                        <h3 className="font-medium">{team.name}</h3>
-                        <span className={`text-xs px-2 py-1 rounded ${
-                          team.visibility === "private" 
-                            ? "bg-gray-100 text-gray-600" 
-                            : "bg-green-100 text-green-600"
-                        }`}>
-                          {team.visibility}
-                        </span>
-                      </div>
-                      <p className="text-sm text-gray-600 mt-1">{team.description}</p>
-                      <div className="flex gap-2 mt-2">{status}</div>
+              teams.map(team => {
+                let status = null;
+                if (Array.isArray(team.members) && currentUser && team.members.includes(currentUser.uid)) {
+                  status = <span className="text-green-600 text-xs font-semibold">Member</span>;
+                } else if (pendingRequests.some(r => r.teamId === team.id)) {
+                  status = <span className="text-yellow-600 text-xs font-semibold">Requested</span>;
+                } else if (team.visibility === "public") {
+                  status = <button className="btn-primary btn-xs" onClick={e => { e.stopPropagation(); requestToJoin(team.id); }}>Request to Join</button>;
+                } else {
+                  status = <span className="text-gray-400 text-xs">Private</span>;
+                }
+                return (
+                  <div key={team.id} className={`rounded-xl border p-4 shadow-sm bg-gray-50 mb-2 cursor-pointer transition ${selectedTeam === team.id ? 'ring-2 ring-blue-300' : ''}`} onClick={() => setSelectedTeam(team.id)}>
+                    <div className="flex items-center justify-between mb-1">
+                      <h3 className="font-semibold text-lg">{team.name}</h3>
+                      <span className={`text-xs px-2 py-1 rounded ${team.visibility === 'private' ? 'bg-gray-100 text-gray-600' : 'bg-green-100 text-green-600'}`}>{team.visibility}</span>
                     </div>
-                  );
-                })}
-              </div>
+                    <div className="text-sm text-gray-600 mb-1">{team.college} {team.year && <span>• Year {team.year}</span>}</div>
+                    <div className="text-xs text-gray-500 mb-1">{team.skills?.join(', ')}</div>
+                    <div className="text-gray-700 mb-2">{team.description}</div>
+                    <div className="flex gap-2">{status}</div>
+                  </div>
+                );
+              })
             )}
           </div>
         </div>
 
-        {/* Right column - Members & Requests */}
-        <div className="space-y-6">
-          {/* Invite Form */}
-          {selectedTeam && (
-            <div className="card-p">
-              <h2 className="text-lg font-semibold mb-4">Invite Members</h2>
-              <form onSubmit={addMember} className="flex gap-2">
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="Enter email address"
-                  className="input flex-1"
-                  required
-                />
-                <button type="submit" className="btn-primary">
-                  Invite
-                </button>
-              </form>
-            </div>
-          )}
-
-          {/* Members List */}
-          <div className="card-p">
-            <h2 className="text-lg font-semibold mb-3">Team Members</h2>
-            {loading ? (
-              <div className="text-gray-500">Loading...</div>
-            ) : members.length === 0 ? (
-              <div className="text-gray-500">No members yet</div>
-            ) : (
-              <ul className="space-y-2">
-                {members.map((member) => (
-                  <li key={member.id} className="p-3 rounded bg-gray-50 flex items-center justify-between">
-                    <div>
-                      <span className="text-sm font-medium">{member.email || member.userId}</span>
-                      <span className="text-xs text-gray-500 ml-2">{member.status}</span>
-                    </div>
-                    <button onClick={() => removeMember(member.id)} className="text-red-600 text-sm hover:text-red-700">
-                      Remove
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          {/* Join Requests (for team creator) */}
-          {selectedTeam && joinRequests.length > 0 && (
-            <div className="card-p">
-              <h2 className="text-lg font-semibold mb-3">Join Requests</h2>
-              <ul className="space-y-2">
-                {joinRequests.map((req) => (
-                  <li key={req.id} className="p-4 rounded bg-yellow-50 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h4 className="font-medium">{req.fullName}</h4>
-                        <span className="text-sm text-gray-600">{req.email}</span>
-                      </div>
-                      <span className="text-xs bg-yellow-200 px-2 py-1 rounded">{req.status}</span>
-                    </div>
-                    
-                    <div className="grid grid-cols-2 gap-4 text-sm">
-                      <div>
-                        <p className="text-gray-600">Phone: {req.phone || 'Not provided'}</p>
-                        <p className="text-gray-600">College: {req.college?.name || 'Not provided'}</p>
-                        <p className="text-gray-600">Department: {req.college?.department || 'Not provided'}</p>
-                      </div>
-                      <div>
-                        <p className="text-gray-600">Gender: {req.gender}</p>
-                        <p className="text-gray-600">Date of Birth: {req.dateOfBirth ? new Date(req.dateOfBirth).toLocaleDateString() : 'Not provided'}</p>
-                      </div>
-                    </div>
-
-                    {req.skills?.length > 0 && (
-                      <div className="mt-2">
-                        <p className="text-sm font-medium mb-1">Skills:</p>
-                        <div className="flex flex-wrap gap-1">
-                          {req.skills.map((skill, idx) => (
-                            <span key={idx} className="text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded">
-                              {skill}
-                            </span>
-                          ))}
+        {/* Team Details & Members */}
+        <div>
+          {selectedTeam ? (
+            <div className="bg-white rounded-xl shadow p-6">
+              <button className="text-xs text-blue-500 mb-2" onClick={() => setSelectedTeam(null)}>&larr; Back to all teams</button>
+              <h2 className="text-lg font-semibold mb-2">Team Members</h2>
+              {loading ? (
+                <div className="text-gray-500">Loading...</div>
+              ) : members.length === 0 ? (
+                <div className="text-gray-500">No members yet</div>
+              ) : (
+                <ul className="space-y-2 mb-4">
+                  {members.map(member => {
+                    const user = member.userId ? memberUserInfo[member.userId] : null;
+                    return (
+                      <li key={member.id} className="p-2 rounded bg-gray-50 flex items-center justify-between">
+                        <div>
+                          <span className="text-sm font-medium">
+                            {user ? (user.fullName || user.email) : (member.email || member.userId)}
+                          </span>
+                          {user && user.email && (
+                            <span className="text-xs text-gray-500 ml-2">{user.email}</span>
+                          )}
                         </div>
-                      </div>
-                    )}
-
-                    <div className="flex justify-end gap-2 mt-3">
-                      <button
-                        onClick={() => approveJoinRequest(req.id, req.userId, req.teamId)}
-                        className="btn-primary btn-sm"
-                      >
-                        Approve
-                      </button>
-                      <button
-                        onClick={() => rejectJoinRequest(req.id)}
-                        className="btn-danger btn-sm"
-                      >
-                        Reject
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+                        <span className="text-xs text-gray-500 ml-2">{member.status}</span>
+                        {/* Only creator can remove others, member can leave */}
+                        {selectedTeam && teams.find(t => t.id === selectedTeam)?.createdBy === currentUser?.uid ? (
+                          member.userId !== currentUser.uid && (
+                            <button onClick={() => removeMember(member.id)} className="text-red-600 text-xs hover:text-red-700">Remove</button>
+                          )
+                        ) : member.userId === currentUser?.uid ? (
+                          <button onClick={async () => {
+                            if (!window.confirm('Are you sure you want to leave this team?')) return;
+                            await removeMember(member.id);
+                          }} className="text-yellow-600 text-xs hover:text-yellow-700">Leave</button>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {/* Invite Form */}
+              <form onSubmit={addMember} className="flex gap-2 mb-4">
+                <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="Invite by email" className="input flex-1" required />
+                <button type="submit" className="btn-primary">Invite</button>
+              </form>
+              {/* Join Requests (for team creator) */}
+              {joinRequests.length > 0 && (
+                <div>
+                  <h3 className="font-semibold mb-2">Join Requests</h3>
+                  <ul className="space-y-2">
+                    {joinRequests.map(req => (
+                      <li key={req.id} className="p-3 rounded bg-yellow-50 flex flex-col md:flex-row md:items-center md:justify-between">
+                        <div>
+                          <span className="font-medium">{req.fullName}</span> <span className="text-xs text-gray-600">{req.email}</span>
+                        </div>
+                        <div className="flex gap-2 mt-2 md:mt-0">
+                          <button onClick={() => approveJoinRequest(req.id, req.userId, req.teamId)} className="btn-primary btn-xs">Approve</button>
+                          <button onClick={() => rejectJoinRequest(req.id)} className="btn-danger btn-xs">Reject</button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
+          ) : (
+            <div className="bg-white rounded-xl shadow p-6 text-gray-500 text-center">Select a team to view members and details.</div>
           )}
         </div>
+      </div>
+
+      {/* Teams Created By Me */}
+      <div className="bg-white rounded-xl shadow p-6 mt-8">
+        <h2 className="text-lg font-semibold mb-4">Teams Created By Me</h2>
+        {createdTeams.length === 0 ? (
+          <p className="text-gray-500">You haven't created any teams yet.</p>
+        ) : (
+          <ul className="space-y-2">
+            {createdTeams.map(team => (
+              <li key={team.id} className="p-3 rounded bg-blue-50 flex flex-col md:flex-row md:items-center md:justify-between cursor-pointer" onClick={() => setSelectedTeam(team.id)}>
+                <div>
+                  <span className="font-medium">{team.name}</span>
+                  <span className="text-xs text-gray-600 ml-2">{team.college}</span>
+                </div>
+                <span className="text-xs text-gray-500">Created {team.createdAt?.toDate ? team.createdAt.toDate().toLocaleDateString() : ''}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* Teams I Have Joined (not created) */}
+      <div className="bg-white rounded-xl shadow p-6 mt-8">
+        <h2 className="text-lg font-semibold mb-4">Teams I Have Joined</h2>
+        {joinedTeams.filter(t => t.createdBy !== currentUser?.uid).length === 0 ? (
+          <p className="text-gray-500">You haven't joined any teams yet.</p>
+        ) : (
+          <ul className="space-y-2">
+            {joinedTeams.filter(t => t.createdBy !== currentUser?.uid).map(team => (
+              <li key={team.id} className="p-3 rounded bg-green-50 flex flex-col md:flex-row md:items-center md:justify-between cursor-pointer" onClick={() => setSelectedTeam(team.id)}>
+                <div>
+                  <span className="font-medium">{team.name}</span>
+                  <span className="text-xs text-gray-600 ml-2">{team.college}</span>
+                </div>
+                <span className="text-xs text-gray-500">Joined {team.createdAt?.toDate ? team.createdAt.toDate().toLocaleDateString() : ''}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );

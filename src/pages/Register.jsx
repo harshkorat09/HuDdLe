@@ -108,7 +108,7 @@ export default function RegisterUser() {
   }
 
   return (
-    <div className="min-h-[70vh] flex items-center justify-center px-4">
+  <div className="flex items-start justify-center px-4 pt-8">
       <div className="card-p w-full max-w-md space-y-6">
         <div className="text-center space-y-2">
           <h1 className="text-2xl font-bold">Create Account</h1>

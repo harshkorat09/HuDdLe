@@ -1,6 +1,6 @@
 import { useAuth } from '../contexts/AuthContext';
 import { useEffect, useState } from 'react';
-import { db } from '../firebase';
+import { db, auth } from '../firebase';
 import {
   doc,
   getDoc,
@@ -11,6 +11,7 @@ import {
   updateDoc
 } from 'firebase/firestore';
 import { useNavigate } from 'react-router-dom';
+import { EmailAuthProvider, reauthenticateWithCredential, verifyBeforeUpdateEmail } from 'firebase/auth';
 
 export default function UserDashboard() {
   const { user } = useAuth();
@@ -23,6 +24,13 @@ export default function UserDashboard() {
   const [pendingRequests, setPendingRequests] = useState([]);
   const [editMode, setEditMode] = useState(false);
   const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editGender, setEditGender] = useState('');
+  const [editDob, setEditDob] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [savingBasics, setSavingBasics] = useState(false);
+  const [sendingEmailReq, setSendingEmailReq] = useState(false);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -37,14 +45,20 @@ export default function UserDashboard() {
       await updateDoc(doc(db, 'users', user.uid), { 
         firstName, 
         lastName,
-        fullName 
+        fullName,
+        phone: editPhone || null,
+        gender: editGender || null,
+        dateOfBirth: editDob || null
       });
       
       setProfile(prev => ({ 
         ...prev, 
         firstName,
         lastName,
-        fullName
+        fullName,
+        phone: editPhone || null,
+        gender: editGender || null,
+        dateOfBirth: editDob || null
       }));
       setEditMode(false);
     } catch (err) {
@@ -64,8 +78,19 @@ export default function UserDashboard() {
         const userRef = doc(db, 'users', user.uid);
         const userSnap = await getDoc(userRef);
         if (userSnap.exists()) {
-          setProfile(userSnap.data());
-          setEditName(userSnap.data().name || '');
+          const data = userSnap.data();
+          setProfile(data);
+          setEditName(((data.firstName || '') + ' ' + (data.lastName || '')).trim());
+          setEditPhone(data.phone || '');
+          setEditGender(data.gender || '');
+          setEditDob(
+            data.dateOfBirth
+              ? (typeof data.dateOfBirth === 'string'
+                  ? data.dateOfBirth
+                  : new Date(data.dateOfBirth).toISOString().slice(0, 10))
+              : ''
+          );
+          setNewEmail(data.email || '');
         } else {
           setError('User profile not found.');
         }
@@ -204,19 +229,42 @@ export default function UserDashboard() {
         </div>
 
         {editMode ? (
-          <div className="flex gap-2 mt-6 border-t pt-4">
-            <div className="grid grid-cols-2 gap-4 w-full">
+          <div className="flex flex-col gap-4 mt-6 border-t pt-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 w-full">
               <input
                 className="input"
                 value={editName.split(' ')[0]}
-                onChange={e => setEditName(`${e.target.value} ${editName.split(' ')[1] || ''}`)}
+                onChange={e => setEditName(e.target.value + ' ' + (editName.split(' ')[1] || ''))}
                 placeholder="First Name"
               />
               <input
                 className="input"
                 value={editName.split(' ')[1] || ''}
-                onChange={e => setEditName(`${editName.split(' ')[0]} ${e.target.value}`)}
+                onChange={e => setEditName((editName.split(' ')[0] || '') + ' ' + e.target.value)}
                 placeholder="Last Name"
+              />
+              <input
+                className="input"
+                value={editPhone}
+                onChange={e => setEditPhone(e.target.value)}
+                placeholder="Phone"
+              />
+              <select
+                className="input"
+                value={editGender}
+                onChange={e => setEditGender(e.target.value)}
+              >
+                <option value="">Select Gender</option>
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+                <option value="other">Other</option>
+                <option value="preferNotToSay">Prefer not to say</option>
+              </select>
+              <input
+                type="date"
+                className="input"
+                value={editDob}
+                onChange={e => setEditDob(e.target.value)}
               />
             </div>
             <button className="btn-primary" onClick={handleProfileSave}>
@@ -226,7 +274,14 @@ export default function UserDashboard() {
               className="btn-secondary"
               onClick={() => {
                 setEditMode(false);
-                setEditName(`${profile.firstName} ${profile.lastName}` || '');
+                setEditName(((profile.firstName || '') + ' ' + (profile.lastName || '')).trim());
+                setEditPhone(profile.phone || '');
+                setEditGender(profile.gender || '');
+                setEditDob(
+                  profile.dateOfBirth
+                    ? (typeof profile.dateOfBirth === 'string' ? profile.dateOfBirth : new Date(profile.dateOfBirth).toISOString().slice(0, 10))
+                    : ''
+                );
               }}
             >
               Cancel
@@ -237,9 +292,63 @@ export default function UserDashboard() {
             className="btn-primary mt-6"
             onClick={() => setEditMode(true)}
           >
-            Edit Name
+            Edit Details
           </button>
         )}
+        {/* Email change section */}
+        <div className="mt-8 border-t pt-4">
+          <h3 className="font-semibold mb-2">Change Email</h3>
+          <p className="text-sm text-gray-600 mb-3">We'll send a confirmation link to the new email. Your account email updates after confirmation.</p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <input
+              type="email"
+              className="input"
+              placeholder="New email"
+              value={newEmail}
+              onChange={(e) => setNewEmail(e.target.value)}
+            />
+            {auth.currentUser?.providerData?.some(p => p.providerId === 'password') && (
+              <input
+                type="password"
+                className="input"
+                placeholder="Current password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+              />
+            )}
+          </div>
+          <div className="mt-3">
+            <button
+              className="btn-primary"
+              onClick={async () => {
+                if (!auth.currentUser) return;
+                if (!newEmail || !newEmail.includes('@')) {
+                  alert('Enter a valid new email.');
+                  return;
+                }
+                try {
+                  // re-auth if password provider
+                  if (auth.currentUser.providerData.some(p => p.providerId === 'password')) {
+                    if (!currentPassword) {
+                      alert('Please enter your current password.');
+                      return;
+                    }
+                    const cred = EmailAuthProvider.credential(auth.currentUser.email, currentPassword);
+                    await reauthenticateWithCredential(auth.currentUser, cred);
+                  }
+                  const actionCodeSettings = { url: window.location.origin, handleCodeInApp: true };
+                  await verifyBeforeUpdateEmail(auth.currentUser, newEmail, actionCodeSettings);
+                  alert('Verification email sent. Please confirm from your new inbox.');
+                } catch (e) {
+                  alert(e?.message || 'Failed to initiate email change');
+                }
+              }}
+            >
+              Send Email Change Request
+            </button>
+          </div>
+          <p className="text-xs text-gray-500 mt-2">Role cannot be edited.</p>
+        </div>
       </div>
 
       {/* Registered Events */}
@@ -333,13 +442,6 @@ export default function UserDashboard() {
 
       {/* Actions */}
       <div className="flex gap-4">
-        <button
-          className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700"
-          onClick={() => navigate('/profile')}
-        >
-          Edit Full Profile
-        </button>
-
         <button
           className="bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700"
           onClick={() => navigate('/request-organizer')}

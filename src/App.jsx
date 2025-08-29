@@ -1,4 +1,5 @@
 import { ToastContainer } from 'react-toastify'
+import Welcome from './pages/Welcome'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import Navbar from './components/Navbar'
@@ -8,6 +9,7 @@ import Feed from './pages/Feed'
 import EventDetail from './pages/EventDetail'
 import CreateEvent from './pages/CreateEvent'
 import TeamBoard from './pages/TeamBoard'
+import EventFeedbackPage from './pages/EventFeedbackPage'
 import OrganizerDashboard from './pages/OrganizerDashboard'
 import AdminDashboard from './pages/AdminDashboard'
 import Profile from './pages/Profile'
@@ -24,16 +26,25 @@ import ProtectedRoute from './components/ProtectedRoute'
 import 'react-toastify/dist/ReactToastify.css'
 
 export default function App() {
+  function HomeRedirect() {
+    const { currentUser } = useAuth();
+    if (currentUser) return <Navigate to="/feed" replace />;
+    return <Welcome />;
+  }
   return (
     <AuthProvider>
       <div className="min-h-screen">
         <Navbar />
-        <div className="max-w-6xl mx-auto px-4 py-6">
+        <div className="px-0 py-0">
           <Routes>
             {/* Public Routes */}
-            <Route path="/" element={<Feed />} />
+            <Route path="/" element={<HomeRedirect />} />
+            <Route path="/feed" element={<Feed />} />
             <Route path="/map" element={<MapPage />} />
             <Route path="/event/:id" element={<EventDetail />} />
+            <Route
+              path="/event/:id/feedback"
+              element={<EventFeedbackPage />} />
             <Route path="/team" element={<TeamBoard />} />
             <Route path="/college/:id" element={<College />} />
             <Route

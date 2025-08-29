@@ -2,39 +2,46 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // ------------------
     // Helper functions
+    // ------------------
     function isAuthenticated() {
       return request.auth != null;
     }
     
     function isAdmin() {
-      return isAuthenticated() && 
-        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
-        !exists(/databases/$(database)/documents/users/$(request.auth.uid)));
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
     
     function isOrganizer() {
-      return isAuthenticated() && 
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'organizer';
     }
 
-    // Users collection
+    // ------------------
+    // Event Feedback
+    // ------------------
+    match /eventFeedback/{feedbackId} {
+      allow read, create: if isAuthenticated();
+      allow update, delete: if false;
+    }
+
+    // ------------------
+    // Users
+    // ------------------
     match /users/{userId} {
-      allow read: if true;
-      allow create: if true;
+      allow read, create: if true;
       allow update: if request.auth.uid == userId || isAdmin();
       allow delete: if isAdmin();
     }
 
-    // Organizer requests collection
-    match /organizerRequests/{requestId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated();
-      allow update: if isAdmin();
-      allow delete: if isAdmin();
-    }
-
-    // Events collection
+    // ------------------
+    // Events
+    // ------------------
     match /events/{eventId} {
       allow read: if true;
       allow create: if isAuthenticated() && (isAdmin() || isOrganizer());
@@ -42,38 +49,53 @@ service cloud.firestore {
         (isOrganizer() && resource.data.createdBy == request.auth.uid);
     }
 
-    // Registrations collection
-match /registrations/{registrationId} {
-  allow read: if isAuthenticated();
-  allow create: if isAuthenticated();
-  allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
-}
+    // ------------------
+    // Registrations
+    // ------------------
+    match /registrations/{registrationId} {
+      allow read, create: if isAuthenticated();
+      allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
 
-    // Teams collection
+    // ------------------
+    // Teams
+    // ------------------
     match /teams/{teamId} {
       allow read: if true;
       allow create: if isAuthenticated();
-      allow update, delete: if request.auth != null && (resource.data.createdBy == request.auth.uid || isAdmin());
+      allow update, delete: if request.auth != null &&
+        (resource.data.createdBy == request.auth.uid || isAdmin());
     }
 
-// Team Members collection
-match /teamMembers/{memberId} {
-  allow read: if isAuthenticated();
-  allow create: if isAuthenticated();
-  allow update, delete: if isAuthenticated();
-}
+    // ------------------
+    // Event Team Registrations
+    // ------------------
+    match /eventTeamRegistrations/{registrationId} {
+      allow read, create: if isAuthenticated();
+      allow update: if isAuthenticated() &&
+        get(/databases/$(database)/documents/teams/$(resource.data.teamId)).data.members.hasAny([request.auth.uid]);
+      allow delete: if false;
+    }
 
-// Team Join Requests collection
-match /teamJoinRequests/{requestId} {
-  allow read: if isAuthenticated();
-  allow create: if isAuthenticated();
-  allow update, delete: if isAuthenticated();
-}
+    // ------------------
+    // Team Members
+    // ------------------
+    match /teamMembers/{memberId} {
+      allow read, create, update, delete: if isAuthenticated();
+    }
 
-    // Default deny
+    // ------------------
+    // Team Join Requests
+    // ------------------
+    match /teamJoinRequests/{requestId} {
+      allow read, create, update, delete: if isAuthenticated();
+    }
+
+    // ------------------
+    // Default Deny
+    // ------------------
     match /{document=**} {
       allow read, write: if false;
     }
   }
 }
-
